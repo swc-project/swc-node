@@ -82,5 +82,5 @@
     "singleQuote": true,
     "arrowParens": "always"
   },
-  "packageManager": "pnpm@11.29.1"
+  "packageManager": "pnpm@12.29.0"
 }
