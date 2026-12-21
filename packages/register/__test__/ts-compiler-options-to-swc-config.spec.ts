@@ -1,4 +1,8 @@
+import { execFileSync } from 'child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join } from 'path'
+import { pathToFileURL } from 'url'
 
 import test from 'ava'
 import * as ts from 'typescript'
@@ -176,4 +180,111 @@ test('should map ESNext to es2024', (t) => {
   const filename = 'some-file.ts'
   const swcConfig = tsCompilerOptionsToSwcConfig(options, filename)
   t.is(swcConfig.target, 'es2024')
+})
+
+test('should apply defaults implied by module kind when target and esModuleInterop are unset', (t) => {
+  const cases = [
+    {
+      module: ts.ModuleKind.Node16,
+      target: 'es2022',
+      esModuleInterop: true,
+      useDefineForClassFields: true,
+    },
+    {
+      module: ts.ModuleKind.Node18,
+      target: 'es2022',
+      esModuleInterop: true,
+      useDefineForClassFields: true,
+    },
+    {
+      module: ts.ModuleKind.Node20,
+      target: 'es2023',
+      esModuleInterop: true,
+      useDefineForClassFields: true,
+    },
+    {
+      module: ts.ModuleKind.NodeNext,
+      target: 'es2024',
+      esModuleInterop: true,
+      useDefineForClassFields: true,
+    },
+    {
+      module: ts.ModuleKind.Preserve,
+      target: 'es2018',
+      esModuleInterop: true,
+      useDefineForClassFields: false,
+    },
+  ]
+
+  for (const expected of cases) {
+    const swcConfig = tsCompilerOptionsToSwcConfig({ module: expected.module }, 'some-file.ts')
+    t.is(swcConfig.module, 'es6')
+    t.is(swcConfig.target, expected.target)
+    t.is(swcConfig.esModuleInterop, expected.esModuleInterop)
+    t.is(swcConfig.useDefineForClassFields, expected.useDefineForClassFields)
+  }
+})
+
+test('should respect explicit overrides when module is nodenext', (t) => {
+  t.is(
+    tsCompilerOptionsToSwcConfig({ module: ts.ModuleKind.NodeNext, esModuleInterop: false }, 'some-file.ts')
+      .esModuleInterop,
+    false,
+  )
+
+  const explicitTarget = tsCompilerOptionsToSwcConfig(
+    { module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2020 },
+    'some-file.ts',
+  )
+  t.is(explicitTarget.target, 'es2020')
+  t.is(explicitTarget.useDefineForClassFields, false)
+
+  t.is(
+    tsCompilerOptionsToSwcConfig({ module: ts.ModuleKind.NodeNext, useDefineForClassFields: false }, 'some-file.ts')
+      .useDefineForClassFields,
+    false,
+  )
+})
+
+test('register preserves nodenext defaults for target and esModuleInterop', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'swc-node-nodenext-'))
+  try {
+    writeFileSync(join(dir, 'package.json'), '{}')
+    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { module: 'nodenext' } }))
+    writeFileSync(
+      join(dir, 'dep.ts'),
+      'import path from "node:path"\nclass Point { x?: number }\nmodule.exports = `${typeof path} ${typeof path?.join} ${JSON.stringify(Object.keys(new Point()))}`\n',
+    )
+    writeFileSync(join(dir, 'main.ts'), 'import info from "./dep.js"\nconsole.log(info)\n')
+    writeFileSync(
+      join(dir, 'cjs-main.ts'),
+      'import path from "node:path"\nclass Point { x?: number }\nconsole.log(typeof path, typeof path?.join, JSON.stringify(Object.keys(new Point())))\n',
+    )
+
+    const env = { ...process.env, SWC_NODE_CACHE: '0' }
+    delete env.SWC_NODE_PROJECT
+    delete env.TS_NODE_PROJECT
+
+    const cjsOutput = execFileSync(process.execPath, ['-r', join(__dirname, '..', 'index.js'), 'cjs-main.ts'], {
+      cwd: dir,
+      env,
+      encoding: 'utf8',
+      timeout: 15000,
+    }).trim()
+    t.is(cjsOutput, 'object function ["x"]')
+
+    const esmOutput = execFileSync(
+      process.execPath,
+      [`--import=${pathToFileURL(join(__dirname, '..', 'esm', 'esm-register-next.mjs')).href}`, 'main.ts'],
+      {
+        cwd: dir,
+        env,
+        encoding: 'utf8',
+        timeout: 15000,
+      },
+    ).trim()
+    t.is(esmOutput, 'object function ["x"]')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

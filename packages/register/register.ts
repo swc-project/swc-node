@@ -3,7 +3,12 @@ import { installSourceMapSupport, SourcemapMap } from '@swc-node/sourcemap-suppo
 import { addHook } from 'pirates'
 import * as ts from 'typescript'
 
-import { getSourceMapMode, readDefaultTsConfig, tsCompilerOptionsToSwcConfig } from './read-default-tsconfig'
+import {
+  getSourceMapMode,
+  overrideModuleKind,
+  readDefaultTsConfig,
+  tsCompilerOptionsToSwcConfig,
+} from './read-default-tsconfig'
 import {
   createCacheKey,
   getCachedTransform,
@@ -182,7 +187,7 @@ export function register(options: Partial<ts.CompilerOptions> = {}, hookOpts = {
   if (!process.env.SWCRC) {
     options = Object.keys(options).length ? options : readDefaultTsConfig()
   }
-  options.module = ts.ModuleKind.CommonJS
+  options = overrideModuleKind(options, ts.ModuleKind.CommonJS)
 
   // Install source-map-support only when map-store mode is active; with inline
   // mode and native source maps, this avoids duplicate map retention.
