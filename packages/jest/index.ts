@@ -26,6 +26,7 @@ function getJestTransformConfig(jestConfig: JestConfig26 | JestConfig27): Option
 }
 
 const defaultTsConfig = readDefaultTsConfig()
+const defaultTsConfigHash = xxh64(JSON.stringify(defaultTsConfig)).toString(16)
 
 export = {
   process(src: string, path: string, jestConfig: JestConfig26 | JestConfig27): Output {
@@ -40,6 +41,6 @@ export = {
     return { code: src }
   },
   getCacheKey(src: string, _filepath: string, config: Options) {
-    return xxh64(src + JSON.stringify(config)).toString(16)
+    return xxh64(defaultTsConfigHash + src + JSON.stringify(config)).toString(16)
   },
 }
