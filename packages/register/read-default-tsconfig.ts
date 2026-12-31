@@ -138,12 +138,76 @@ function toModule(moduleKind: ts.ModuleKind) {
     case ts.ModuleKind.ES2022:
     case ts.ModuleKind.ESNext:
     case ts.ModuleKind.Node16:
+    case ts.ModuleKind.Node18:
+    case ts.ModuleKind.Node20:
     case ts.ModuleKind.NodeNext:
+    case ts.ModuleKind.Preserve:
     case ts.ModuleKind.None:
       return 'es6'
     case ts.ModuleKind.System:
       throw new TypeError('Do not support system kind module')
   }
+}
+
+/**
+ * Module kinds that imply a default emit target when `target` is unset.
+ */
+function getModuleDefaultTarget(moduleKind: ts.ModuleKind | undefined): ts.ScriptTarget | undefined {
+  if (moduleKind === undefined) {
+    return undefined
+  }
+  switch (moduleKind) {
+    case ts.ModuleKind.Node16:
+    case ts.ModuleKind.Node18:
+      return ts.ScriptTarget.ES2022
+    case ts.ModuleKind.Node20:
+      return ts.ScriptTarget.ES2023
+    case ts.ModuleKind.NodeNext:
+      return ts.ScriptTarget.ESNext
+    default:
+      return undefined
+  }
+}
+
+/**
+ * Module kinds that enable `esModuleInterop` by default when it is unset.
+ * @see https://www.typescriptlang.org/tsconfig/#esModuleInterop
+ */
+function getModuleDefaultESModuleInterop(moduleKind: ts.ModuleKind | undefined): boolean | undefined {
+  if (moduleKind === undefined) {
+    return undefined
+  }
+  switch (moduleKind) {
+    case ts.ModuleKind.Node16:
+    case ts.ModuleKind.Node18:
+    case ts.ModuleKind.Node20:
+    case ts.ModuleKind.NodeNext:
+    case ts.ModuleKind.Preserve:
+      return true
+    default:
+      return undefined
+  }
+}
+
+/**
+ * Replaces `options.module` without losing the `target` and `esModuleInterop`
+ * defaults implied by the original module kind.
+ */
+export function overrideModuleKind(options: ts.CompilerOptions, moduleKind: ts.ModuleKind): ts.CompilerOptions {
+  const nextOptions: ts.CompilerOptions = { ...options, module: moduleKind }
+  if (nextOptions.target === undefined) {
+    const defaultTarget = getModuleDefaultTarget(options.module)
+    if (defaultTarget !== undefined) {
+      nextOptions.target = defaultTarget
+    }
+  }
+  if (nextOptions.esModuleInterop === undefined) {
+    const defaultESModuleInterop = getModuleDefaultESModuleInterop(options.module)
+    if (defaultESModuleInterop !== undefined) {
+      nextOptions.esModuleInterop = defaultESModuleInterop
+    }
+  }
+  return nextOptions
 }
 
 /**
@@ -156,7 +220,7 @@ function getUseDefineForClassFields(compilerOptions: ts.CompilerOptions, target:
 
 export function tsCompilerOptionsToSwcConfig(options: ts.CompilerOptions, filename: string): Options {
   const isJsx = filename.endsWith('.tsx') || filename.endsWith('.jsx') || Boolean(options.jsx)
-  const target = options.target ?? ts.ScriptTarget.ES2018
+  const target = options.target ?? getModuleDefaultTarget(options.module) ?? ts.ScriptTarget.ES2018
 
   const sourceMapModeName = process.env.SWC_NODE_SOURCE_MAP_MODE?.trim().toLowerCase()
   const enableInlineSourceMap = options.inlineSourceMap ?? (sourceMapModeName === 'inline' ? true : undefined)
@@ -170,7 +234,7 @@ export function tsCompilerOptionsToSwcConfig(options: ts.CompilerOptions, filena
     experimentalDecorators: options.experimentalDecorators ?? false,
     emitDecoratorMetadata: options.emitDecoratorMetadata ?? false,
     useDefineForClassFields: getUseDefineForClassFields(options, target),
-    esModuleInterop: options.esModuleInterop ?? false,
+    esModuleInterop: options.esModuleInterop ?? getModuleDefaultESModuleInterop(options.module) ?? false,
     dynamicImport: true,
     keepClassNames: true,
     externalHelpers: Boolean(options.importHelpers),

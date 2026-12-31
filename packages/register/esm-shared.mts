@@ -13,14 +13,13 @@ import { EnforceExtension, ResolverFactory, type NapiResolveOptions } from 'oxc-
 import ts from 'typescript'
 
 // @ts-expect-error
-import { readDefaultTsConfig } from '../lib/read-default-tsconfig.js'
+import { overrideModuleKind, readDefaultTsConfig } from '../lib/read-default-tsconfig.js'
 
 export const debug = debugFactory('@swc-node')
 
 const builtin = new Set(builtinModules)
 
-const tsconfig: ts.CompilerOptions = readDefaultTsConfig()
-tsconfig.module = ts.ModuleKind.ESNext
+const tsconfig: ts.CompilerOptions = overrideModuleKind(readDefaultTsConfig(), ts.ModuleKind.ESNext)
 
 export const TSCONFIG_PATH = (function () {
   const pathFromEnv =
